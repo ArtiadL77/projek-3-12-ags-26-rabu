@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Petualangan Jokowi</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-slate-900 text-white min-h-screen flex flex-col items-center justify-center font-sans p-4">
+
+    <!-- Header -->
+    <header class="text-center mb-4">
+        <h1 class="text-4xl font-extrabold text-amber-400 tracking-wide drop-shadow-md">
+            🚶‍♂️ Petualangan Jokowi
+        </h1>
+        <p class="text-slate-300 text-sm mt-1">Lompati rintangan dan kumpulkan Sepeda sebanyak-banyaknya!</p>
+    </header>
+
+    <!-- Main Game Container -->
+    <main class="relative bg-slate-800 p-4 rounded-2xl shadow-2xl border border-slate-700 max-w-4xl w-full flex flex-col items-center">
+        
+        <!-- Scoreboard UI -->
+        <div class="w-full flex justify-between items-center mb-3 px-2 text-lg font-bold">
+            <div class="bg-slate-700 px-4 py-1.5 rounded-lg border border-slate-600">
+                Skor: <span id="scoreText" class="text-amber-400">0</span>
+            </div>
+            <div class="bg-slate-700 px-4 py-1.5 rounded-lg border border-slate-600">
+                Sepeda 🚲: <span id="bikeText" class="text-emerald-400">0</span>
+            </div>
+            <div class="bg-slate-700 px-4 py-1.5 rounded-lg border border-slate-600">
+                Tertinggi: <span id="highScoreText" class="text-sky-400">0</span>
+            </div>
+        </div>
+
+        <!-- Canvas Area -->
+        <div class="relative w-full overflow-hidden rounded-xl border-2 border-slate-600 bg-slate-950">
+            <canvas id="gameCanvas" width="800" height="400" class="w-full h-auto block"></canvas>
+            
+            <!-- Start / Game Over Overlay -->
+            <div id="overlay" class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center p-6 text-center">
+                <h2 id="overlayTitle" class="text-3xl font-bold text-amber-400 mb-2">Petualangan Dimulai!</h2>
+                <p id="overlaySub" class="text-slate-300 mb-6">Tekan Spasi, Panah Atas, atau Klik untuk Melompat.</p>
+                <button id="startBtn" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-6 py-3 rounded-xl transition duration-200 transform hover:scale-105 active:scale-95 shadow-lg">
+                    Mulai Main 🚀
+                </button>
+            </div>
+        </div>
+
+        <!-- Controls & Instructions -->
+        <div class="mt-4 text-center text-xs text-slate-400">
+            <p>Kontrol: <kbd class="px-2 py-1 bg-slate-700 rounded text-slate-200">Spasi</kbd> / <kbd class="px-2 py-1 bg-slate-700 rounded text-slate-200">Panah Atas</kbd> / <kbd class="px-2 py-1 bg-slate-700 rounded text-slate-200">Tap Layar</kbd></p>
+        </div>
+    </main>
+
+    <!-- Game Logic -->
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const scoreText = document.getElementById('scoreText');
+        const bikeText = document.getElementById('bikeText');
+        const highScoreText = document.getElementById('highScoreText');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const overlaySub = document.getElementById('overlaySub');
+        const startBtn = document.getElementById('startBtn');
+
+        // Game Variables
+        let isPlaying = false;
+        let score = 0;
+        let bikesCollected = 0;
+        let highScore = localStorage.getItem('jokowi_highscore') || 0;
+        highScoreText.innerText = highScore;
+
+        let frame = 0;
+        let gameSpeed = 5;
+
+        // Player (Jokowi)
+        const player = {
+            x: 80,
+            y: 300,
+            width: 35,
+            height: 60,
+            vy: 0,
+            gravity: 0.7,
+            jumpStrength: -13,
+            grounded: false,
+            draw() {
+                // Karakter Jokowi (Kemeja Putih & Celana Hitam)
+                // Kepala
+                ctx.fillStyle = '#fbcfe8'; 
+                ctx.fillRect(this.x + 8, this.y, 18, 18);
+                // Rambut
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(this.x + 8, this.y, 18, 5);
+                // Kemeja Putih
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(this.x + 5, this.y + 18, 24, 25);
+                // Celana Hitam
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(this.x + 7, this.y + 43, 20, 17);
+            },
+            jump() {
+                if (this.grounded) {
+                    this.vy = this.jumpStrength;
+                    this.grounded = false;
+                }
+            },
+            update() {
+                this.vy += this.gravity;
+                this.y += this.vy;
+
+                // Ground boundary
+                const groundY = canvas.height - 50 - this.height;
+                if (this.y >= groundY) {
+                    this.y = groundY;
+                    this.vy = 0;
+                    this.grounded = true;
+                }
+            }
+        };
+
+        // Obstacles & Collectibles Arrays
+        let obstacles = [];
+        let collectibles = [];
+
+        function spawnObstacle() {
+            const height = Math.random() * 20 + 35;
+            obstacles.push({
+                x: canvas.width,
+                y: canvas.height - 50 - height,
+                width: 25,
+                height: height
+            });
+        }
+
+        function spawnCollectible() {
+            collectibles.push({
+                x: canvas.width,
+                y: canvas.height - 130 - Math.random() * 60,
+                size: 20
+            });
+        }
+
+        function resetGame() {
+            score = 0;
+            bikesCollected = 0;
+            gameSpeed = 5;
+            frame = 0;
+            obstacles = [];
+            collectibles = [];
+            player.y = canvas.height - 50 - player.height;
+            player.vy = 0;
+            scoreText.innerText = '0';
+            bikeText.innerText = '0';
+        }
+
+        function startGame() {
+            resetGame();
+            isPlaying = true;
+            overlay.classList.add('hidden');
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            if (score > highScore) {
+                highScore = Math.floor(score);
+                localStorage.setItem('jokowi_highscore', highScore);
+                highScoreText.innerText = highScore;
+            }
+            overlayTitle.innerText = 'Game Over!';
+            overlaySub.innerText = `Skor Akhir: ${Math.floor(score)} | Sepeda: ${bikesCollected}`;
+            startBtn.innerText = 'Main Lagi 🔄';
+            overlay.classList.remove('hidden');
+        }
+
+        // Event Listeners
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                if (isPlaying) player.jump();
+                else if (overlay.classList.contains('hidden') === false) startGame();
+            }
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (isPlaying) player.jump();
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        // Main Game Loop
+        function gameLoop() {
+            if (!isPlaying) return;
+
+            frame++;
+            gameSpeed += 0.001; // Perlahan makin cepat
+            score += 0.1;
+            scoreText.innerText = Math.floor(score);
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Background / Ground
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+            ctx.fillStyle = '#10b981';
+            ctx.fillRect(0, canvas.height - 50, canvas.width, 6);
+
+            // Player Update
+            player.update();
+            player.draw();
+
+            // Spawning
+            if (frame % Math.floor(100 - gameSpeed * 2) === 0) {
+                spawnObstacle();
+            }
+            if (frame % 180 === 0) {
+                spawnCollectible();
+            }
+
+            // Handle Obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                obs.x -= gameSpeed;
+
+                // Draw Obstacle (Traffic Cone / Barrier)
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+
+                // Collision Detection
+                if (
+                    player.x < obs.x + obs.width &&
+                    player.x + player.width > obs.x &&
+                    player.y < obs.y + obs.height &&
+                    player.y + player.height > obs.y
+                ) {
+                    gameOver();
+                    return;
+                }
+
+                if (obs.x + obs.width < 0) obstacles.splice(i, 1);
+            }
+
+            // Handle Collectibles (Sepeda 🚲)
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                let item = collectibles[i];
+                item.x -= gameSpeed;
+
+                // Draw Bike Icon/Placeholder
+                ctx.font = '20px sans-serif';
+                ctx.fillText('🚲', item.x, item.y);
+
+                // Collection Detection
+                if (
+                    player.x < item.x + item.size &&
+                    player.x + player.width > item.x &&
+                    player.y < item.y + item.size &&
+                    player.y + player.height > item.y
+                ) {
+                    bikesCollected++;
+                    score += 50; // Bonus point
+                    bikeText.innerText = bikesCollected;
+                    collectibles.splice(i, 1);
+                }
+
+                if (item.x < 0) collectibles.splice(i, 1);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
